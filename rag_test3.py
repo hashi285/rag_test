@@ -87,6 +87,25 @@ def build_chat_chain(llm, get_history, retriever):
     )
 
 
+def is_translation_request(question):
+    text = question.casefold()
+    wants_english = any(term in text for term in ("영어로", "영문으로", "in english", "translate"))
+    refers_to_previous = any(term in text for term in (
+        "위에서", "위에", "앞에서", "방금", "아까", "이전", "직전",
+        "말한", "말씀한", "답변", "대답", "단어", "previous", "above", "last answer",
+    ))
+    return wants_english and refers_to_previous
+
+
+def build_translation_chain(llm):
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "Translate the supplied text into English. Output only its translation. "
+         "Do not answer questions, add explanations, or use any information outside the supplied text."),
+        ("human", "Text to translate:\n{source}"),
+    ])
+    return prompt | llm | StrOutputParser()
+
+
 def main():
     st.set_page_config(page_title="Private Data", page_icon=":books:")
     st.title("_Private Data :red[Q/A Chat]_ :books:")
@@ -143,19 +162,32 @@ def main():
         )
         chain = build_chat_chain(remote_llm, lambda session_id: history, st.session_state.retriever)
         prior_messages = list(history.messages)
+        translation_request = is_translation_request(question)
+        prior_answer = next((message.content for message in reversed(prior_messages) if message.type == "ai"), None)
         with st.chat_message("assistant"):
             placeholder = st.empty()
             answer_parts = []
             try:
-                for part in chain.stream(
-                    {"question": question},
-                    config={"configurable": {"session_id": st.session_state.session_id}},
-                ):
+                if translation_request and not prior_answer:
+                    st.error("번역할 이전 답변이 없습니다. 먼저 질문을 입력해주세요.")
+                    st.stop()
+                if translation_request:
+                    chain = build_translation_chain(remote_llm)
+                    stream = chain.stream({"source": prior_answer})
+                else:
+                    stream = chain.stream(
+                        {"question": question},
+                        config={"configurable": {"session_id": st.session_state.session_id}},
+                    )
+                for part in stream:
                     answer_parts.append(part)
                     placeholder.markdown("".join(answer_parts))
                 if not "".join(answer_parts).strip():
                     history.messages = prior_messages
                     st.error("모델이 빈 답변을 반환했습니다.")
+                elif translation_request:
+                    history.add_user_message(question)
+                    history.add_ai_message("".join(answer_parts))
             except Exception as exc:
                 history.messages = prior_messages
                 st.error("모델 서버에 연결하지 못했습니다. Ollama, LangServe, ngrok 실행 상태를 확인해주세요.")

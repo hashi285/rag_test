@@ -41,6 +41,15 @@ def read_uploads(uploaded_files):
     return splitter.split_documents(documents)
 
 
+@st.cache_resource(show_spinner=False)
+def get_embeddings():
+    return HuggingFaceEmbeddings(
+        model_name="jhgan/ko-sroberta-multitask",
+        model_kwargs={"device": "cpu"},
+        encode_kwargs={"normalize_embeddings": True},
+    )
+
+
 def get_service_url():
     value = os.environ.get("LANGSERVE_URL", "").strip()
     if not value:
@@ -133,11 +142,7 @@ def main():
                     if not chunks:
                         st.error("문서에서 텍스트를 찾지 못했습니다.")
                     else:
-                        embeddings = HuggingFaceEmbeddings(
-                            model_name="jhgan/ko-sroberta-multitask",
-                            model_kwargs={"device": "cpu"},
-                            encode_kwargs={"normalize_embeddings": True},
-                        )
+                        embeddings = get_embeddings()
                         store = FAISS.from_documents(chunks, embeddings)
                         st.session_state.retriever = store.as_retriever(search_type="mmr")
                         st.success("문서 처리가 완료되었습니다.")

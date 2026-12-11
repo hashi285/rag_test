@@ -194,13 +194,34 @@ def is_translation_request(question):
     return wants_english and refers_to_previous
 
 
+
 def build_translation_chain(llm):
     prompt = ChatPromptTemplate.from_messages([
-        ("system", "Translate the supplied text into English. Output only its translation. "
-         "Do not answer questions, add explanations, or use any information outside the supplied text."),
-        ("human", "Text to translate:\n{source}"),
+        (
+            "system",
+            """
+            You are a multilingual translation assistant.
+
+            Use the conversation history to identify
+            what the user wants to translate.
+
+            Rules:
+            1. Translate into the requested language.
+            2. If the user requests a specific word,
+               translate only that word.
+            3. If the user requests the previous answer,
+               translate the previous answer.
+            4. Preserve the original meaning.
+            5. Do not perform document retrieval.
+            6. Output only the requested translation.
+            """
+        ),
+        MessagesPlaceholder(variable_name="history"),
+        ("human", "{question}")
     ])
+
     return prompt | llm | StrOutputParser()
+
 
 
 def main():
@@ -264,9 +285,12 @@ def main():
                 if translation_request and not prior_answer:
                     st.error("번역할 이전 답변이 없습니다. 먼저 질문을 입력해주세요.")
                     st.stop()
-                if translation_request:
-                    chain = build_translation_chain(remote_llm)
-                    stream = chain.stream({"source": prior_answer})
+               if translation_request:
+    chain = build_translation_chain(remote_llm)
+    stream = chain.stream({
+        "history": prior_messages[-8:],
+        "question": question
+    })
                 else:
                     stream = chain.stream(
                         {"question": question},

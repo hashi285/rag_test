@@ -184,14 +184,27 @@ def build_chat_chain(llm, get_history, retriever):
 
 
 
+
 def is_translation_request(question):
     text = question.casefold()
-    wants_english = any(term in text for term in ("영어로", "영문으로", "in english", "translate"))
-    refers_to_previous = any(term in text for term in (
-        "위에서", "위에", "앞에서", "방금", "아까", "이전", "직전",
-        "말한", "말씀한", "답변", "대답", "단어", "previous", "above", "last answer",
-    ))
-    return wants_english and refers_to_previous
+
+    translation_keywords = (
+        "번역",
+        "영어로",
+        "영문으로",
+        "영어 단어",
+        "일본어로",
+        "중국어로",
+        "한국어로",
+        "in english",
+        "translate"
+    )
+
+    return any(
+        keyword in text
+        for keyword in translation_keywords
+    )
+
 
 
 
